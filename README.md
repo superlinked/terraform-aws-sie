@@ -339,7 +339,7 @@ network policy agent through the `vpc-cni` add-on.
 |-------|--------|
 | `null` (default) | Leaves the add-on configuration as it is; a new cluster does not enforce policies |
 | `true` | Enforces every NetworkPolicy in the cluster |
-| `false` | Turns enforcement off explicitly. Use this to roll back: returning to `null` keeps the last applied configuration. |
+| `false` | Turns enforcement off explicitly, see [below](#turning-enforcement-off) |
 
 Enabling it can cut traffic that works today. Check these first:
 
@@ -366,6 +366,16 @@ Enabling it can cut traffic that works today. Check these first:
 New pods accept all traffic for a short time until the agent has applied their
 policies. Try the change on a non-production cluster, then check that the
 `aws-node` pods are ready and that requests through the gateway succeed.
+
+#### Turning enforcement off
+
+1. While the agent is still enabled, delete every NetworkPolicy in the cluster,
+   including the ones the SIE chart created.
+   [EKS requires this](https://docs.aws.amazon.com/eks/latest/userguide/network-policy-disable.html)
+   before the agent is disabled, and Terraform does not do it. List them with
+   `kubectl get networkpolicy -A`, and keep a copy of the ones you want back.
+2. Set `enable_network_policy = false` and apply. Do not go back to `null`: that
+   keeps the last applied configuration, so enforcement stays on.
 
 ### Node log rotation
 

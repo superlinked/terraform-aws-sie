@@ -86,7 +86,7 @@ variable "public_subnet_prefix_length" {
 }
 
 variable "enable_network_policy" {
-  description = "Enforce Kubernetes NetworkPolicies with the VPC CNI network policy agent. Null (default) leaves the vpc-cni add-on configuration untouched, and the add-on does not enforce policies by default. true starts enforcing every NetworkPolicy in the cluster, which can cut existing traffic; see the README before enabling it. To turn enforcement off again set false: going back to null keeps the last applied configuration. true and false replace any configuration values set on the add-on outside Terraform."
+  description = "Enforce Kubernetes NetworkPolicies with the VPC CNI network policy agent. Null (default) leaves the vpc-cni add-on configuration untouched, and the add-on does not enforce policies by default. true starts enforcing every NetworkPolicy in the cluster, which can cut existing traffic; see the README before enabling it. To turn enforcement off again, delete every NetworkPolicy first, then set false: going back to null keeps the last applied configuration. true and false replace any configuration values set on the add-on outside Terraform."
   type        = bool
   default     = null
 }
