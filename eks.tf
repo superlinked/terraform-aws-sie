@@ -87,6 +87,14 @@ locals {
     : length(var.api_server_authorized_ip_ranges) > 0 ? var.api_server_authorized_ip_ranges
     : ["0.0.0.0/0"]
   )
+
+  cpu_desired_size = coalesce(var.cpu_node_group.desired_size, var.cpu_node_group.min_size)
+
+  # The provider keeps the add-on's last configuration when this is null, so
+  # turning enforcement off again needs an explicit "false".
+  vpc_cni_configuration_values = var.enable_network_policy == null ? null : jsonencode({
+    enableNetworkPolicy = tostring(var.enable_network_policy)
+  })
 }
 
 # Resolves the observability instance's architecture (only queried when the group
@@ -134,6 +142,7 @@ module "eks" {
     vpc-cni = {
       most_recent                 = true
       before_compute              = true
+      configuration_values        = local.vpc_cni_configuration_values
       resolve_conflicts_on_create = "OVERWRITE"
       resolve_conflicts_on_update = "OVERWRITE"
     }
@@ -165,9 +174,10 @@ module "eks" {
   eks_managed_node_groups = merge(
     {
       cpu = {
-        min_size       = 1
-        max_size       = 5
-        instance_types = ["t3.xlarge"]            # 4 vCPU, 16GB
+        min_size       = var.cpu_node_group.min_size
+        max_size       = var.cpu_node_group.max_size
+        desired_size   = local.cpu_desired_size
+        instance_types = [var.cpu_node_group.instance_type]
         ami_type       = "AL2023_x86_64_STANDARD" # Amazon Linux 2023
 
         # 100GB root volume — obs stack + EKS addons exceed 20GB default

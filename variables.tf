@@ -85,6 +85,12 @@ variable "public_subnet_prefix_length" {
   }
 }
 
+variable "enable_network_policy" {
+  description = "Enforce Kubernetes NetworkPolicies with the VPC CNI network policy agent. Null (default) leaves the vpc-cni add-on configuration untouched, and the add-on does not enforce policies by default. true starts enforcing every NetworkPolicy in the cluster, which can cut existing traffic; see the README before enabling it. To turn enforcement off again set false: going back to null keeps the last applied configuration. true and false replace any configuration values set on the add-on outside Terraform."
+  type        = bool
+  default     = null
+}
+
 # =============================================================================
 # Kubernetes API Access
 # =============================================================================
@@ -166,6 +172,48 @@ variable "sie_service_account_name" {
   description = "Kubernetes ServiceAccount name for SIE workloads"
   type        = string
   default     = "sie-server"
+}
+
+# =============================================================================
+# CPU Node Group
+# =============================================================================
+
+variable "cpu_node_group" {
+  description = "CPU node group for system workloads and the SIE control plane (gateway, sie-config, NATS). instance_type must be x86_64. desired_size defaults to min_size and applies only when the node group is created; the cluster autoscaler manages it afterwards."
+  type = object({
+    instance_type = optional(string, "t3.xlarge") # 4 vCPU, 16GB
+    min_size      = optional(number, 1)
+    max_size      = optional(number, 5)
+    desired_size  = optional(number)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = !can(regex("^(a1|[a-z]+[0-9]+g[a-z]*)\\.", var.cpu_node_group.instance_type))
+    error_message = "cpu_node_group.instance_type must be an x86_64 instance type: the node group uses an x86_64 AMI, which Graviton (arm64) instances cannot boot."
+  }
+
+  validation {
+    condition = alltrue([
+      for size in [var.cpu_node_group.min_size, var.cpu_node_group.max_size, coalesce(var.cpu_node_group.desired_size, var.cpu_node_group.min_size)] :
+      floor(size) == size
+    ])
+    error_message = "cpu_node_group sizes must be integers."
+  }
+
+  validation {
+    condition     = var.cpu_node_group.min_size >= 1
+    error_message = "cpu_node_group.min_size must be at least 1: CoreDNS and the cluster autoscaler need a node without GPU taints."
+  }
+
+  validation {
+    condition = (
+      var.cpu_node_group.min_size <= coalesce(var.cpu_node_group.desired_size, var.cpu_node_group.min_size)
+      && coalesce(var.cpu_node_group.desired_size, var.cpu_node_group.min_size) <= var.cpu_node_group.max_size
+    )
+    error_message = "cpu_node_group sizes must satisfy min_size <= desired_size <= max_size."
+  }
 }
 
 # =============================================================================
