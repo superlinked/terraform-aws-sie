@@ -65,6 +65,9 @@ jobs:
       - name: Run Kubernetes API access tests
         run: terraform test -filter=tests/api_access.tftest.hcl -no-color
 
+      - name: Run CPU node group, NetworkPolicy and VPC output tests
+        run: terraform test -filter=tests/ha_cluster.tftest.hcl -no-color
+
       - name: Point the example at the module source in this pull request
         run: |
           file=examples/dev-g6-spot/main.tf

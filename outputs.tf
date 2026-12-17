@@ -29,6 +29,35 @@ output "api_server_access" {
 }
 
 # =============================================================================
+# Networking
+# =============================================================================
+
+output "vpc_id" {
+  description = "ID of the VPC the module creates for the cluster."
+  value       = module.vpc.vpc_id
+}
+
+output "vpc_cidr_block" {
+  description = "IPv4 CIDR block of the VPC, for routes and security group rules in peered networks."
+  value       = module.vpc.vpc_cidr_block
+}
+
+output "private_subnet_ids" {
+  description = "IDs of the private subnets, one per availability zone. Nodes, pods and internal load balancers use them."
+  value       = module.vpc.private_subnets
+}
+
+output "private_route_table_ids" {
+  description = "IDs of the private subnets' route tables, one per availability zone. Add peering or Transit Gateway routes to all of them."
+  value       = module.vpc.private_route_table_ids
+}
+
+output "public_route_table_ids" {
+  description = "IDs of the public subnets' route tables."
+  value       = module.vpc.public_route_table_ids
+}
+
+# =============================================================================
 # GPU Node Pool
 # =============================================================================
 

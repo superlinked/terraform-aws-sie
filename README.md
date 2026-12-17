@@ -273,6 +273,47 @@ multi-GPU worker pod, choose an instance type with enough GPUs, then set the
 matching Helm `workers.pools.<name>.gpu.count` to the number of GPUs the pod
 should consume on one node.
 
+### CPU node group
+
+The gateway, sie-config, NATS, CoreDNS and the cluster autoscaler run on this
+node group. Set any of the `cpu_node_group` fields; the others keep their
+defaults:
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `instance_type` | `t3.xlarge` | x86_64 EC2 instance type. Graviton types are rejected. |
+| `min_size` | `1` | Minimum nodes, at least 1. The cluster autoscaler does not scale below it. |
+| `max_size` | `5` | Maximum nodes |
+| `desired_size` | `min_size` | Nodes at creation. The cluster autoscaler manages the count afterwards, and Terraform ignores later changes to this field. |
+
+The chart's
+[high-availability values](https://github.com/superlinked/sie/blob/main/deploy/helm/sie-cluster/README.md#high-availability-in-one-file)
+run two gateways and three NATS servers, each NATS server on its own node, so
+keep at least three nodes:
+
+```hcl
+cpu_node_group = {
+  min_size = 3
+  max_size = 6
+}
+```
+
+Changing an existing cluster:
+
+- **Raising `min_size` above the current node count.** Terraform keeps the
+  current desired size, and EKS rejects a minimum above it. Raise both with the
+  AWS CLI first, then apply the same `min_size` and `max_size`:
+
+  ```bash
+  aws eks list-nodegroups --region <region> --cluster-name <cluster>
+  aws eks update-nodegroup-config --region <region> --cluster-name <cluster> \
+    --nodegroup-name <cpu-node-group> \
+    --scaling-config minSize=3,maxSize=6,desiredSize=3
+  ```
+
+- **Changing `instance_type`** replaces the node group: Terraform creates the
+  new one, then drains and deletes the old one. Plan a maintenance window.
+
 ### Networking
 
 | Variable | Default | Description |
@@ -280,8 +321,61 @@ should consume on one node.
 | `vpc_cidr` | `10.0.0.0/16` | CIDR block for the EKS VPC |
 | `private_subnet_prefix_length` | `20` | Private worker subnet size; default creates `/20` private subnets for EKS pod IP headroom |
 | `public_subnet_prefix_length` | `24` | Public subnet size; default creates `/24` public subnets for load balancers/NAT |
+| `enable_network_policy` | `null` | Enforce Kubernetes NetworkPolicies, see [below](#networkpolicy-enforcement) |
 
 Changing VPC/subnet sizing is intentionally breaking for existing clusters because AWS subnet CIDRs are replacement-sensitive. Recreate ephemeral clusters or plan a migration window for persistent clusters.
+
+The module always creates its own VPC. To connect it to other networks, use the
+`vpc_id`, `vpc_cidr_block`, `private_subnet_ids`, `private_route_table_ids` and
+`public_route_table_ids` outputs.
+
+### NetworkPolicy enforcement
+
+By default the VPC CNI does not enforce NetworkPolicies, so the ones the SIE
+chart renders have no effect. `enable_network_policy = true` turns on the
+network policy agent through the `vpc-cni` add-on.
+
+| Value | Effect |
+|-------|--------|
+| `null` (default) | Leaves the add-on configuration as it is; a new cluster does not enforce policies |
+| `true` | Enforces every NetworkPolicy in the cluster |
+| `false` | Turns enforcement off explicitly, see [below](#turning-enforcement-off) |
+
+Enabling it can cut traffic that works today. Check these first:
+
+- **Existing policies.** Enforcement covers every namespace, not only SIE. List
+  them with `kubectl get networkpolicy -A` and confirm that each one admits the
+  traffic its pods need.
+- **Direct callers of the workers.** With `workers.networkPolicy.enabled=true`
+  (off by default, on in the chart's `values-ha.yaml`) only the gateway reaches
+  the worker HTTP ports. Admit any other caller with
+  [`workers.networkPolicy.extraIngress`](https://github.com/superlinked/sie/blob/main/deploy/helm/sie-cluster/README.md#worker-networkpolicy).
+- **External Prometheus.** The chart's OpenTelemetry collector policy admits
+  scrapers from other namespaces only when they are listed in
+  `observability.otel.collector.prometheus.networkPolicy.scrapeNamespaceNames`.
+- **Your own policies.** The VPC CNI needs a Service's port to equal its
+  container port, and an egress `podSelector` reaches a Service's cluster IP only
+  when the Service's selector contains every label in it. See the
+  [EKS considerations](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html#cni-network-policy-considerations).
+- **Another policy engine**, such as Calico. Remove it first, and replace the
+  nodes it ran on.
+- **Node ports 8162 and 8163.** The agent uses them for metrics and health.
+- **Add-on settings made outside Terraform.** `true` and `false` replace the
+  add-on's configuration values.
+
+New pods accept all traffic for a short time until the agent has applied their
+policies. Try the change on a non-production cluster, then check that the
+`aws-node` pods are ready and that requests through the gateway succeed.
+
+#### Turning enforcement off
+
+1. While the agent is still enabled, delete every NetworkPolicy in the cluster,
+   including the ones the SIE chart created.
+   [EKS requires this](https://docs.aws.amazon.com/eks/latest/userguide/network-policy-disable.html)
+   before the agent is disabled, and Terraform does not do it. List them with
+   `kubectl get networkpolicy -A`, and keep a copy of the ones you want back.
+2. Set `enable_network_policy = false` and apply. Do not go back to `null`: that
+   keeps the last applied configuration, so enforcement stays on.
 
 ### Node log rotation
 
@@ -326,6 +420,11 @@ After `terraform apply`, use these outputs to connect and deploy:
 | `api_server_access` | Effective API endpoint access: public endpoint on or off and the CIDRs it accepts |
 | `cluster_name` | EKS cluster name |
 | `cluster_endpoint` | Kubernetes API endpoint (sensitive) |
+| `vpc_id` | VPC of the cluster |
+| `vpc_cidr_block` | IPv4 CIDR block of the VPC |
+| `private_subnet_ids` | Private subnets, for nodes and internal load balancers |
+| `private_route_table_ids` | Route tables of the private subnets, for peering or Transit Gateway routes |
+| `public_route_table_ids` | Route tables of the public subnets |
 | `ecr_server_repository_url` | Where to push `sie-server` images |
 | `ecr_gateway_repository_url` | Where to push `sie-gateway` images |
 | `ecr_config_repository_url` | Where to push `sie-config` images |
