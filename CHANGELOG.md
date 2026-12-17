@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/superlinked/terraform-aws-sie/compare/v1.0.2...v1.1.0) (2026-12-17)
+
+
+### Features
+
+* add VPC outputs, CPU node group sizing and NetworkPolicy enforcement ([#12](https://github.com/superlinked/terraform-aws-sie/issues/12)) ([e09e795](https://github.com/superlinked/terraform-aws-sie/commit/e09e79557670db68a8290857a8861ced34668b5e))
+
 ## [1.0.2](https://github.com/superlinked/terraform-aws-sie/compare/v1.0.1...v1.0.2) (2026-10-12)
 
 
