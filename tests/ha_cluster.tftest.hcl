@@ -267,6 +267,26 @@ run "rejects_iops_without_throughput" {
   expect_failures = [var.gpu_node_groups]
 }
 
+run "rejects_io1_without_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io1" }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_io2_without_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2" }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
 run "rejects_throughput_beyond_the_requested_iops" {
   command = plan
 
