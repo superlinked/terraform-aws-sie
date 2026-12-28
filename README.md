@@ -295,11 +295,14 @@ the time from deleting the worker pod to its first answer from 103 to 57
 seconds. AWS charges for IOPS and throughput above the defaults, and each
 instance type has its own [EBS limits](https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html#ac_storage-ebs).
 
-Set both values or neither. Changing them on an existing group replaces its
-nodes in a rolling update. Removing them keeps the last applied values, so set
-`3000` and `125` to go back. To change the `disk_type` of a group that has used
-these fields, add a second group with a new name, wait until its nodes are
-ready, and then remove the old group.
+On a `gp3` disk, set both values or neither. `io1` and `io2` take only
+`disk_iops`.
+
+Changing the values on an existing group replaces its nodes in a rolling update.
+Removing them keeps the last applied ones. So on `gp3`, set `3000` and `125` to
+go back, and keep both set when you make the disk smaller. To change the
+`disk_type` of a group that has used these fields, add a second group with a new
+name, wait until its nodes are ready, and then remove the old group.
 
 `gpu_node_groups` configures node groups, not Helm worker pod GPU count. For a
 multi-GPU worker pod, choose an instance type with enough GPUs, then set the
