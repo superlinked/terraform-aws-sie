@@ -286,8 +286,8 @@ variable "gpu_node_groups" {
     max_size        = optional(number, 10)
     disk_size_gb    = optional(number, 500) # (300Gi cache + ~100GiB OS/images/logs) / 0.9 kubelet eviction headroom
     disk_type       = optional(string, "gp3")
-    disk_iops       = optional(number) # gp3, io1 and io2. Unset on a new gp3 group: 3000. EC2 has no default for io1 and io2
-    disk_throughput = optional(number) # MiB/s, gp3 only. Unset on a new group: the EBS default, 125
+    disk_iops       = optional(number) # gp3 (with disk_throughput), io1 and io2. Unset on a new gp3 group: 3000. EC2 has no default for io1 and io2
+    disk_throughput = optional(number) # MiB/s, gp3 only (with disk_iops). Unset on a new group: the EBS default, 125
     labels          = optional(map(string), {})
   }))
   default = []
@@ -325,16 +325,18 @@ variable "gpu_node_groups" {
     error_message = "gpu_node_groups[*].disk_iops must be an integer and needs disk_type gp3 (3000 to 80000, at most 500 per GiB of disk_size_gb), io1 (100 to 64000, at most 50 per GiB) or io2 (100 to 256000, at most 1000 per GiB)."
   }
 
+  # An omitted value keeps the last applied one, which this check cannot see. So a
+  # gp3 group sets both or none, and no mix of old and new values breaks the ratio.
   validation {
     condition = alltrue([
-      for g in var.gpu_node_groups : g.disk_throughput == null ? true : (
+      for g in var.gpu_node_groups : g.disk_throughput == null ? g.disk_iops == null || g.disk_type != "gp3" : (
         floor(g.disk_throughput) == g.disk_throughput
         && g.disk_type == "gp3"
         && g.disk_throughput >= 125
-        && g.disk_throughput <= min(2000, 0.25 * coalesce(g.disk_iops, 3000))
+        && g.disk_throughput <= min(2000, 0.25 * coalesce(g.disk_iops, 0))
       )
     ])
-    error_message = "gpu_node_groups[*].disk_throughput must be an integer from 125 to 2000 (MiB/s) and needs disk_type gp3. Above 750, set disk_iops to at least four times the throughput."
+    error_message = "gpu_node_groups[*].disk_throughput needs disk_type gp3 and must be an integer from 125 to 2000 (MiB/s), at most a quarter of disk_iops. A gp3 group must set both disk_iops and disk_throughput, or neither."
   }
 
   validation {
