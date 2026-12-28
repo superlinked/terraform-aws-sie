@@ -268,6 +268,39 @@ so the `300Gi` cache plus ~100GiB of OS, container images, and logs needs
 `ceil(400 / 0.9)` = 445GiB. The `500` defaults round that up to leave room for
 filesystem overhead.
 
+A new worker pod starts with an empty cache and copies its model to this disk,
+so the disk speed limits a cold start. By default a `gp3` disk has 3,000 IOPS
+and 125 MiB/s. Set `disk_iops` and `disk_throughput` on a group of
+`gpu_node_groups` for a faster one:
+
+```hcl
+gpu_node_groups = [
+  {
+    name            = "gpu-g7e"
+    instance_type   = "g7e.2xlarge"
+    capacity_type   = "ON_DEMAND"
+    min_size        = 1
+    disk_iops       = 6000
+    disk_throughput = 600 # MiB/s
+  },
+]
+```
+
+The `gpu_*` variables have no such setting. `gpu_node_groups` replaces the group
+that they create, so applying this example removes that group and its nodes.
+
+In a test on a `g7e.2xlarge` with SIE 0.15.0, a 19 GB model and the GPU kernels
+kept from an earlier start, these values cut the copy from 68 to 22 seconds, and
+the time from deleting the worker pod to its first answer from 103 to 57
+seconds. AWS charges for IOPS and throughput above the defaults, and each
+instance type has its own [EBS limits](https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html#ac_storage-ebs).
+
+Changing the values on an existing group replaces its nodes in a rolling update.
+Removing a field keeps its last applied value, so set `3000` and `125` to go
+back. To change the `disk_type` of a group that has used these fields, add a
+second group with a new name, wait until its nodes are ready, and then remove
+the old group.
+
 `gpu_node_groups` configures node groups, not Helm worker pod GPU count. For a
 multi-GPU worker pod, choose an instance type with enough GPUs, then set the
 matching Helm `workers.pools.<name>.gpu.count` to the number of GPUs the pod

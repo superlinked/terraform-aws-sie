@@ -17,14 +17,16 @@ data "aws_ec2_instance_type_offerings" "gpu" {
 locals {
   # Effective GPU groups: multi-GPU list if set, else single group from legacy vars
   effective_gpu_groups = length(var.gpu_node_groups) > 0 ? var.gpu_node_groups : [{
-    name          = "gpu"
-    instance_type = var.gpu_instance_type
-    capacity_type = var.gpu_capacity_type
-    min_size      = var.gpu_min_size
-    max_size      = var.gpu_max_size
-    disk_size_gb  = var.gpu_disk_size_gb
-    disk_type     = var.gpu_disk_type
-    labels        = {}
+    name            = "gpu"
+    instance_type   = var.gpu_instance_type
+    capacity_type   = var.gpu_capacity_type
+    min_size        = var.gpu_min_size
+    max_size        = var.gpu_max_size
+    disk_size_gb    = var.gpu_disk_size_gb
+    disk_type       = var.gpu_disk_type
+    disk_iops       = null
+    disk_throughput = null
+    labels          = {}
   }]
 
   gpu_instance_types = distinct([for g in local.effective_gpu_groups : g.instance_type])

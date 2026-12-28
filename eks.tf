@@ -231,6 +231,8 @@ module "eks" {
             ebs = {
               volume_size           = g.disk_size_gb
               volume_type           = g.disk_type
+              iops                  = g.disk_iops
+              throughput            = g.disk_throughput
               delete_on_termination = true
             }
           }
