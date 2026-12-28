@@ -279,14 +279,16 @@ variable "gpu_disk_type" {
 variable "gpu_node_groups" {
   description = "List of GPU node group configurations. When non-empty, overrides legacy gpu_* variables. This controls node group shape; per-pod multi-GPU scheduling still requires selecting an instance type with enough GPUs and matching Helm workers.pools.<name>.gpu.count. Keep disk_size_gb above the Helm chart's `workers.common.cacheStorageSize` (default 300Gi) for every group that hosts workers — see gpu_disk_size_gb."
   type = list(object({
-    name          = string
-    instance_type = string
-    capacity_type = optional(string, "SPOT") # Note: legacy gpu_capacity_type defaults to ON_DEMAND
-    min_size      = optional(number, 0)
-    max_size      = optional(number, 10)
-    disk_size_gb  = optional(number, 500) # (300Gi cache + ~100GiB OS/images/logs) / 0.9 kubelet eviction headroom
-    disk_type     = optional(string, "gp3")
-    labels        = optional(map(string), {})
+    name            = string
+    instance_type   = string
+    capacity_type   = optional(string, "SPOT") # Note: legacy gpu_capacity_type defaults to ON_DEMAND
+    min_size        = optional(number, 0)
+    max_size        = optional(number, 10)
+    disk_size_gb    = optional(number, 500) # (300Gi cache + ~100GiB OS/images/logs) / 0.9 kubelet eviction headroom
+    disk_type       = optional(string, "gp3")
+    disk_iops       = optional(number) # gp3 (with disk_throughput), io1 and io2 (required). Unset on a new gp3 group: the EBS default, 3000
+    disk_throughput = optional(number) # MiB/s, gp3 only (with disk_iops). Unset on a new group: the EBS default, 125
+    labels          = optional(map(string), {})
   }))
   default = []
 
@@ -309,6 +311,33 @@ variable "gpu_node_groups" {
       for g in var.gpu_node_groups : contains(["standard", "gp2", "gp3", "io1", "io2", "st1", "sc1"], g.disk_type)
     ])
     error_message = "Each gpu_node_groups[*].disk_type must be a valid EBS volume type."
+  }
+
+  # An omitted value keeps the last applied one, which these checks cannot see. So
+  # io1 and io2 groups always set disk_iops, as EC2 requires, and a gp3 group sets
+  # both values or none.
+  validation {
+    condition = alltrue([
+      for g in var.gpu_node_groups : g.disk_iops == null ? !contains(["io1", "io2"], g.disk_type) : floor(g.disk_iops) == g.disk_iops && (
+        g.disk_type == "gp3" ? g.disk_iops >= 3000 && g.disk_iops <= min(80000, 500 * g.disk_size_gb) :
+        g.disk_type == "io1" ? g.disk_iops >= 100 && g.disk_iops <= min(64000, 50 * g.disk_size_gb) :
+        g.disk_type == "io2" ? g.disk_iops >= 100 && g.disk_iops <= min(256000, 1000 * g.disk_size_gb) :
+        false
+      )
+    ])
+    error_message = "gpu_node_groups[*].disk_iops must be an integer and needs disk_type gp3 (3000 to 80000, at most 500 per GiB of disk_size_gb), io1 (100 to 64000, at most 50 per GiB) or io2 (100 to 256000, at most 1000 per GiB). An io1 or io2 group must set it."
+  }
+
+  validation {
+    condition = alltrue([
+      for g in var.gpu_node_groups : g.disk_throughput == null ? g.disk_iops == null || g.disk_type != "gp3" : (
+        floor(g.disk_throughput) == g.disk_throughput
+        && g.disk_type == "gp3"
+        && g.disk_throughput >= 125
+        && g.disk_throughput <= min(2000, 0.25 * coalesce(g.disk_iops, 0))
+      )
+    ])
+    error_message = "gpu_node_groups[*].disk_throughput needs disk_type gp3 and must be an integer from 125 to 2000 (MiB/s), at most a quarter of disk_iops. A gp3 group must set both disk_iops and disk_throughput, or neither."
   }
 
   validation {

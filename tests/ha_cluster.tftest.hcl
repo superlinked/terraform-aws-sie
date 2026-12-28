@@ -1,4 +1,4 @@
-# SIE EKS Terraform - CPU node group, NetworkPolicy and VPC output tests
+# SIE EKS Terraform - node group, NetworkPolicy and VPC output tests
 #
 # Run with: terraform test -filter=tests/ha_cluster.tftest.hcl
 # Uses mock providers, so no cloud credentials are needed.
@@ -189,6 +189,272 @@ run "rejects_desired_size_below_min_size" {
   }
 
   expect_failures = [var.cpu_node_group]
+}
+
+# =============================================================================
+# GPU node group disks
+# =============================================================================
+
+run "gpu_disk_performance_is_unset_by_default" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge" }]
+  }
+
+  assert {
+    condition     = local.effective_gpu_groups[0].disk_iops == null && local.effective_gpu_groups[0].disk_throughput == null
+    error_message = "A GPU disk should keep the IOPS and throughput that EBS gives it by default"
+  }
+
+  # Test assertions cannot read resources inside the upstream EKS module, so
+  # this pins the disk arguments to the values checked in this file.
+  assert {
+    condition = (
+      local.effective_gpu_groups != null
+      && can(regex("\n              iops +=[ ]+g\\.disk_iops\n", file("eks.tf")))
+      && can(regex("\n              throughput +=[ ]+g\\.disk_throughput\n", file("eks.tf")))
+    )
+    error_message = "The GPU node groups must take the IOPS and throughput of their disk from the group's settings"
+  }
+}
+
+run "gpu_disk_performance_is_unset_for_the_single_gpu_group" {
+  command = plan
+
+  assert {
+    condition     = local.effective_gpu_groups[0].disk_iops == null && local.effective_gpu_groups[0].disk_throughput == null
+    error_message = "The single GPU group should keep the IOPS and throughput that EBS gives it by default"
+  }
+}
+
+run "accepts_faster_gpu_disks" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [
+      { name = "both", instance_type = "g7e.2xlarge", disk_iops = 6000, disk_throughput = 600 },
+      { name = "gp3-minimum-iops", instance_type = "g7e.2xlarge", disk_iops = 3000, disk_throughput = 750 },
+      { name = "gp3-maximum", instance_type = "g7e.2xlarge", disk_iops = 80000, disk_throughput = 2000 },
+      { name = "io1-maximum", instance_type = "g7e.2xlarge", disk_type = "io1", disk_size_gb = 100, disk_iops = 5000 },
+      { name = "io2-minimum", instance_type = "g7e.2xlarge", disk_type = "io2", disk_iops = 100 },
+    ]
+  }
+
+  assert {
+    condition     = jsonencode([for g in local.effective_gpu_groups : [g.disk_iops, g.disk_throughput]]) == "[[6000,600],[3000,750],[80000,2000],[5000,null],[100,null]]"
+    error_message = "Every GPU node group should keep its own IOPS and throughput"
+  }
+}
+
+run "rejects_throughput_without_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_throughput = 600 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_without_throughput" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 6000 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_io1_without_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io1" }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_io2_without_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2" }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_throughput_beyond_the_requested_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 4000, disk_throughput = 1001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_throughput_below_the_gp3_minimum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 3000, disk_throughput = 124 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_throughput_on_another_disk_type" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2", disk_iops = 6000, disk_throughput = 600 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_on_gp2" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "gp2", disk_iops = 6000 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_below_the_gp3_minimum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 2999, disk_throughput = 125 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_disk_size" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_size_gb = 100, disk_iops = 50001, disk_throughput = 125 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_gp3_maximum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 80001, disk_throughput = 125 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_throughput_beyond_the_gp3_maximum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 80000, disk_throughput = 2001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_fractional_iops" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 3000.5, disk_throughput = 125 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_fractional_throughput" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_iops = 3000, disk_throughput = 125.5 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_io1_disk_size" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io1", disk_size_gb = 100, disk_iops = 5001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_io2_maximum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2", disk_iops = 256001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_below_the_io2_minimum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2", disk_iops = 99 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_io2_disk_size" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io2", disk_size_gb = 20, disk_iops = 20001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_beyond_the_io1_maximum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io1", disk_size_gb = 2000, disk_iops = 64001 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_below_the_io1_minimum" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "io1", disk_iops = 99 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
+}
+
+run "rejects_iops_on_st1" {
+  command = plan
+
+  variables {
+    gpu_node_groups = [{ name = "gpu", instance_type = "g7e.2xlarge", disk_type = "st1", disk_iops = 3000 }]
+  }
+
+  expect_failures = [var.gpu_node_groups]
 }
 
 # =============================================================================
