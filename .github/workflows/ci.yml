@@ -62,6 +62,9 @@ jobs:
       - name: Validate Terraform
         run: terraform validate -no-color
 
+      - name: Run VPC availability zone tests
+        run: terraform test -filter=tests/availability_zones.tftest.hcl -no-color
+
       - name: Run Kubernetes API access tests
         run: terraform test -filter=tests/api_access.tftest.hcl -no-color
 

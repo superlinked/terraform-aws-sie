@@ -325,6 +325,12 @@ Changing an existing cluster:
 
 Changing VPC/subnet sizing is intentionally breaking for existing clusters because AWS subnet CIDRs are replacement-sensitive. Recreate ephemeral clusters or plan a migration window for persistent clusters.
 
+The VPC spans the availability zones that offer your GPU instance types, up to
+three. If only one zone offers them, the module adds a second zone, because EKS
+requires subnets in at least two. GPU nodes still run only in the zone that
+offers their type; CPU nodes can run in both. The second zone has its own NAT
+gateway.
+
 The module always creates its own VPC. To connect it to other networks, use the
 `vpc_id`, `vpc_cidr_block`, `private_subnet_ids`, `private_route_table_ids` and
 `public_route_table_ids` outputs.
