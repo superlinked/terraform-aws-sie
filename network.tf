@@ -14,6 +14,28 @@ data "aws_ec2_instance_type_offerings" "gpu" {
   location_type = "availability-zone"
 }
 
+# Zones that can be added to the VPC when a single AZ offers the GPU types: no
+# Local Zones, none of the zones where EKS does not accept cluster subnets
+# (https://docs.aws.amazon.com/eks/latest/userguide/network-reqs.html), and only
+# zones that offer the CPU node group's instance type, which runs there.
+data "aws_availability_zones" "eks" {
+  state            = "available"
+  exclude_zone_ids = ["use1-az3", "usw1-az2", "cac1-az3"]
+
+  filter {
+    name   = "opt-in-status"
+    values = ["opt-in-not-required"]
+  }
+}
+
+data "aws_ec2_instance_type_offerings" "cpu" {
+  filter {
+    name   = "instance-type"
+    values = [var.cpu_node_group.instance_type]
+  }
+  location_type = "availability-zone"
+}
+
 locals {
   # Effective GPU groups: multi-GPU list if set, else single group from legacy vars
   effective_gpu_groups = length(var.gpu_node_groups) > 0 ? var.gpu_node_groups : [{
@@ -47,7 +69,22 @@ locals {
   # Cap at 3 AZs for cost (NAT gateway per AZ).
   # AZs are sorted alphabetically — if some GPU types only exist in later AZs,
   # they may get fewer subnets. gpu_group_subnets filters per group below.
-  vpc_azs = slice(local.all_gpu_azs, 0, min(3, length(local.all_gpu_azs)))
+  gpu_vpc_azs = slice(local.all_gpu_azs, 0, min(3, length(local.all_gpu_azs)))
+
+  # EKS requires cluster subnets in at least two AZs. When a single AZ offers the
+  # GPU types, add the first other AZ that can host the CPU nodes. GPU nodes stay
+  # in the AZs that offer their type (gpu_group_subnets).
+  other_azs = sort(tolist(setsubtract(
+    setintersection(
+      toset(data.aws_availability_zones.eks.names),
+      toset(data.aws_ec2_instance_type_offerings.cpu.locations),
+    ),
+    toset(local.gpu_vpc_azs),
+  )))
+  vpc_azs = sort(concat(
+    local.gpu_vpc_azs,
+    length(local.gpu_vpc_azs) == 1 ? slice(local.other_azs, 0, min(1, length(local.other_azs))) : [],
+  ))
 
   vpc_prefix_length      = tonumber(split("/", var.vpc_cidr)[1])
   private_subnet_newbits = var.private_subnet_prefix_length - local.vpc_prefix_length
@@ -114,6 +151,11 @@ resource "terraform_data" "vpc_az_validation" {
     precondition {
       condition     = length(local.all_gpu_azs) >= 1
       error_message = "The selected region has no availability zones offering the requested GPU instance types. Choose a different region."
+    }
+
+    precondition {
+      condition     = length(local.all_gpu_azs) != 1 || length(local.vpc_azs) == 2
+      error_message = "EKS requires subnets in at least two availability zones. Only ${join(", ", local.all_gpu_azs)} offers the requested GPU instance types, and no other zone that EKS supports offers ${var.cpu_node_group.instance_type} for the CPU nodes. Choose a different region or cpu_node_group.instance_type."
     }
   }
 }
